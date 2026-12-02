@@ -1,0 +1,1989 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Panda Pounce — beta 0.1.0</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    :root {
+      --sky-top: #7ec8e3;
+      --sky-mid: #bfe6d7;
+      --sky-bot: #e6f5ec;
+      --primary: #1b8a4b;
+      --primary-dark: #105c31;
+      --accent: #f59e0b;
+      --danger: #ef4444;
+      --shield: #06b6d4;
+      --panel-bg: rgba(255, 255, 255, 0.94);
+      --text-main: #102a1c;
+      --text-muted: #486956;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: linear-gradient(180deg, var(--sky-top) 0%, var(--sky-mid) 52%, var(--sky-bot) 100%);
+      font-family: 'Segoe UI', system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+      color: var(--text-main);
+      touch-action: none;
+    }
+
+    #game-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* =====================================================================
+       HUD MINIMALISTA E INMERSIVO (SOLO SUPERIOR: IZQ / CENTRO / DER)
+    ===================================================================== */
+    #hud {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      padding: max(14px, env(safe-area-inset-top)) 20px 0;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: start;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .hud-score-wrap {
+      justify-self: start;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+    }
+
+    .hud-tag {
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: rgba(16, 42, 28, 0.72);
+      text-shadow: 0 1px 2px rgba(255, 255, 255, 0.8);
+    }
+
+    .hud-num {
+      font-size: 30px;
+      font-weight: 900;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      color: #0e291a;
+      text-shadow: 0 2px 8px rgba(255, 255, 255, 0.85), 0 1px 0 rgba(255, 255, 255, 0.9);
+    }
+
+    /* Centro: Tiempo de potenciadores */
+    .hud-center-wrap {
+      justify-self: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 36px;
+    }
+
+    #powerup-hud {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      background: rgba(14, 41, 26, 0.78);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      padding: 6px 14px;
+      border-radius: 999px;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+    }
+
+    #powerup-hud-label {
+      font-size: 12px;
+      font-weight: 800;
+      color: #ffffff;
+      letter-spacing: 0.04em;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    #powerup-hud-track {
+      width: 96px;
+      height: 4px;
+      background: rgba(255, 255, 255, 0.22);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+
+    #powerup-hud-fill {
+      width: 100%;
+      height: 100%;
+      background: var(--shield);
+      border-radius: 99px;
+      transition: width 0.06s linear;
+    }
+
+    /* Derecha: Tiempo */
+    .hud-time-wrap {
+      justify-self: end;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+    }
+
+    .hud-time-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .hud-clock-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--primary);
+      box-shadow: 0 0 0 3px rgba(27, 138, 75, 0.25);
+    }
+
+    .timer-danger .hud-num {
+      color: var(--danger);
+      animation: pulseTime 0.55s infinite alternate;
+    }
+
+    .timer-danger .hud-clock-dot {
+      background: var(--danger);
+      box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.3);
+    }
+
+    @keyframes pulseTime {
+      from { transform: scale(1); }
+      to { transform: scale(1.1); }
+    }
+
+    /* Popups flotantes en pantalla */
+    #popups-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 12;
+      overflow: hidden;
+    }
+
+    .float-popup {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      font-weight: 900;
+      font-size: 18px;
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.32);
+      animation: floatUp 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      white-space: nowrap;
+    }
+
+    @keyframes floatUp {
+      0% { opacity: 0; transform: translate(-50%, -15%) scale(0.7); }
+      20% { opacity: 1; transform: translate(-50%, -50%) scale(1.12); }
+      100% { opacity: 0; transform: translate(-50%, -145%) scale(0.95); }
+    }
+
+    /* =====================================================================
+       MENÚS Y OVERLAYS (SOLO FUERA DE PARTIDA)
+    ===================================================================== */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(12, 32, 21, 0.52);
+      backdrop-filter: blur(7px);
+      -webkit-backdrop-filter: blur(7px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      z-index: 20;
+    }
+
+    .overlay.hidden {
+      display: none;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 380px;
+      background: var(--panel-bg);
+      border: 2.5px solid rgba(27, 138, 75, 0.55);
+      border-radius: 26px;
+      padding: 24px 20px;
+      box-shadow: 0 20px 44px rgba(0, 0, 0, 0.26);
+      text-align: center;
+      max-height: 90vh;
+      overflow-y: auto;
+    }
+
+    .version-badge {
+      display: inline-block;
+      background: #dcfce7;
+      color: var(--primary-dark);
+      font-size: 11px;
+      font-weight: 800;
+      padding: 4px 12px;
+      border-radius: 999px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      margin-bottom: 10px;
+    }
+
+    .game-title {
+      font-size: 30px;
+      font-weight: 900;
+      color: var(--primary-dark);
+      letter-spacing: -0.02em;
+      line-height: 1.05;
+    }
+
+    .game-subtitle {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-top: 6px;
+      margin-bottom: 16px;
+      font-weight: 600;
+    }
+
+    .record-pill {
+      background: linear-gradient(135deg, #fef3c7, #fde68a);
+      border: 1.5px solid #f59e0b;
+      border-radius: 14px;
+      padding: 9px 14px;
+      margin-bottom: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 800;
+      font-size: 14px;
+      color: #78350f;
+    }
+
+    .btn-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .btn {
+      width: 100%;
+      padding: 13px 16px;
+      border-radius: 15px;
+      border: none;
+      font-size: 15px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: transform 0.1s ease;
+    }
+
+    .btn:active {
+      transform: scale(0.97);
+    }
+
+    .btn-primary {
+      background: linear-gradient(180deg, #27a85c 0%, #197a41 100%);
+      color: #fff;
+      box-shadow: 0 5px 0 #10522b;
+    }
+
+    .btn-secondary {
+      background: #e8f5ed;
+      color: var(--primary-dark);
+    }
+
+    .btn-danger {
+      background: #fee2e2;
+      color: #991b1b;
+      font-size: 13px;
+      padding: 10px 12px;
+    }
+
+    .guide-list {
+      text-align: left;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      margin: 14px 0 18px;
+      font-size: 13px;
+      line-height: 1.38;
+    }
+
+    .guide-item {
+      background: #f3faf6;
+      border-radius: 13px;
+      padding: 9px 11px;
+    }
+
+    .guide-item strong {
+      color: var(--primary-dark);
+    }
+
+    .guide-item summary {
+      cursor: pointer;
+      font-weight: 800;
+      color: var(--primary-dark);
+    }
+
+    .dot {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      margin-right: 4px;
+      vertical-align: middle;
+    }
+
+    .records-list {
+      list-style: none;
+      margin: 14px 0 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      text-align: left;
+    }
+
+    .record-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #f3faf6;
+      border-radius: 12px;
+      padding: 9px 12px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .record-row.top-1 {
+      background: #fef9c3;
+      border: 1.5px solid #eab308;
+    }
+
+    .gameover-reason {
+      display: inline-block;
+      background: #fee2e2;
+      color: #991b1b;
+      font-weight: 800;
+      font-size: 12px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin: 8px 0 12px;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+
+    .stat-cell {
+      background: #f3faf6;
+      border-radius: 13px;
+      padding: 9px;
+    }
+
+    .stat-cell span {
+      display: block;
+      font-size: 11px;
+      color: var(--text-muted);
+      font-weight: 700;
+    }
+
+    .stat-cell strong {
+      font-size: 20px;
+      font-weight: 900;
+      color: var(--text-main);
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container">
+    <!-- HUD INMERSIVO SUPERIOR (IZQ: PUNTOS | CENTRO: POTENCIADORES | DER: TIEMPO) -->
+    <div id="hud">
+      <div class="hud-score-wrap">
+        <span class="hud-tag">Puntos</span>
+        <span class="hud-num" id="hud-score">0</span>
+      </div>
+
+      <div class="hud-center-wrap">
+        <div id="powerup-hud">
+          <span id="powerup-hud-label">🛡️ 10.0s</span>
+          <div id="powerup-hud-track">
+            <div id="powerup-hud-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-time-wrap" id="hud-time-wrap">
+        <span class="hud-tag">Tiempo</span>
+        <div class="hud-time-row">
+          <span class="hud-clock-dot"></span>
+          <span class="hud-num" id="hud-time">60</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- POPUPS FLOTANTES -->
+    <div id="popups-layer"></div>
+
+    <!-- MÚSICA DE FONDO (canción de David, en bucle) -->
+    <audio id="bg-music" src="audio/music/panda-pounce-cancion.mp3" loop preload="auto"></audio>
+
+    <!-- MENÚ PRINCIPAL -->
+    <div class="overlay" id="menu-overlay">
+      <div class="card">
+        <h1 class="game-title">🐼 PANDA POUNCE</h1>
+
+        <div class="record-pill">
+          <span>🏆 MEJOR RÉCORD</span>
+          <span id="menu-best-score">0 pts</span>
+        </div>
+
+        <div class="btn-stack">
+          <button class="btn btn-primary" id="btn-start">▶ JUGAR (1:00)</button>
+          <button class="btn btn-secondary" id="btn-open-records">🏆 RÉCORDS</button>
+          <button class="btn btn-secondary" id="btn-open-help">📖 CÓMO JUGAR</button>
+          <button class="btn btn-secondary" id="btn-open-about">ℹ️ ACERCA DE</button>
+          <button class="btn btn-secondary" id="btn-toggle-music">🎵 MÚSICA: SÍ</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- AYUDA -->
+    <div class="overlay hidden" id="help-overlay">
+      <div class="card">
+        <div class="version-badge">Mecánicas · beta 0.1.0</div>
+        <h2 class="game-title" style="font-size:24px;">Cómo Jugar</h2>
+        <div class="guide-list">
+          <div class="guide-item">
+            <strong>👆 Deslizamiento continuo:</strong><br>
+            • <b>Mantén el dedo y desliza a los lados:</b> Cambia de lado del bambú o salta entre las 3 varas sin soltar.<br>
+            • <b>Desliza arriba / abajo:</b> Trepa libremente por el costado del bambú (bajar sin atacar es peligroso).<br>
+            • <b>Deja pulsado quieto:</b> Gira atacando hacia abajo para aplastar escarabajos azules y verdes.
+          </div>
+          <div class="guide-item">
+            <strong>🐞 Escarabajos laterales:</strong><br>
+            • <span class="dot" style="background:#22c55e;"></span><b>Verde (+5)</b> y <span class="dot" style="background:#2563eb;"></span><b>Azul (+10):</b> Aplástalos atacando.<br>
+            • <span class="dot" style="background:#ef4444;"></span><b>Rojo (+20):</b> ¡Game Over si lo tocas! Esquívalo cambiando de lado o de bambú (con escudo puedes destruirlo).
+          </div>
+          <div class="guide-item">
+            <strong>🌠 Potenciadores (caen del cielo):</strong><br>
+            • <b>🛡️ Escudo (10s):</b> Invulnerable y destruye incluso escarabajos rojos sin atacar.<br>
+            • <b>⏱️ Reloj:</b> Suma <b>+10 segundos</b>.<br>
+            • <b>⚠️ Trampa:</b> Salen solo escarabajos rojos dejando <b>2 espacios libres</b> para escapar.
+          </div>
+        </div>
+        <button class="btn btn-primary" id="btn-close-help">LISTO</button>
+      </div>
+    </div>
+
+    <!-- RÉCORDS -->
+    <div class="overlay hidden" id="records-overlay">
+      <div class="card">
+        <div class="version-badge">Top 5 · beta 0.1.0</div>
+        <h2 class="game-title" style="font-size:24px;">🏆 Récords</h2>
+        <ul class="records-list" id="records-list"></ul>
+        <div class="btn-stack">
+          <button class="btn btn-primary" id="btn-close-records">VOLVER</button>
+          <button class="btn btn-danger" id="btn-clear-records">Borrar récords</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ACERCA DE -->
+    <div class="overlay hidden" id="about-overlay">
+      <div class="card">
+        <div class="version-badge">Acerca de</div>
+        <h2 class="game-title" style="font-size:24px;">🐼 Panda Pounce</h2>
+        <div class="guide-list">
+          <div class="guide-item">
+            <strong>Versión:</strong> beta 0.1.0<br>
+            <strong>Creado por:</strong> DX GAMES
+          </div>
+          <div class="guide-item" style="text-align:center; font-weight:800; color:var(--primary-dark);">
+            ¡GRACIAS POR JUGAR!
+          </div>
+          <details class="guide-item">
+            <summary>Registro de cambios</summary>
+            <div style="margin-top:6px;"><strong>0.1.0:</strong> lanzamiento del juego</div>
+          </details>
+        </div>
+        <button class="btn btn-primary" id="btn-close-about">VOLVER</button>
+      </div>
+    </div>
+
+    <!-- PAUSA AUTOMÁTICA (AL SALIR DE LA APP/PESTAÑA) -->
+    <div class="overlay hidden" id="pause-overlay">
+      <div class="card">
+        <div class="version-badge">Pausa · beta 0.1.0</div>
+        <h2 class="game-title" style="font-size:26px; margin-bottom:14px;">Juego Pausado</h2>
+        <div class="btn-stack">
+          <button class="btn btn-primary" id="btn-resume">▶ CONTINUAR</button>
+          <button class="btn btn-secondary" id="btn-restart-pause">↻ REINICIAR</button>
+          <button class="btn btn-secondary" id="btn-menu-pause">🏠 MENÚ</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- GAME OVER -->
+    <div class="overlay hidden" id="gameover-overlay">
+      <div class="card">
+        <div class="version-badge" id="go-badge">FIN</div>
+        <h2 class="game-title" style="font-size:28px;">GAME OVER</h2>
+
+        <div class="stats-grid">
+          <div class="stat-cell">
+            <span>PUNTUACIÓN</span>
+            <strong id="go-score">0</strong>
+          </div>
+          <div class="stat-cell">
+            <span>MEJOR RÉCORD</span>
+            <strong id="go-best">0</strong>
+          </div>
+          <div class="stat-cell">
+            <span>ESCARABAJOS</span>
+            <strong id="go-kills">0</strong>
+          </div>
+          <div class="stat-cell">
+            <span>TIEMPO</span>
+            <strong id="go-survived">0s</strong>
+          </div>
+        </div>
+
+        <div class="btn-stack">
+          <button class="btn btn-primary" id="btn-retry">↻ JUGAR DE NUEVO</button>
+          <button class="btn btn-secondary" id="btn-go-menu">🏠 MENÚ PRINCIPAL</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* =====================================================================
+         1. AUDIO RETRO SINTETIZADO (WEB AUDIO API)
+      ===================================================================== */
+      class RetroAudio {
+        constructor() {
+          this.ctx = null;
+        }
+        init() {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) this.ctx = new AudioCtx();
+          }
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume();
+          }
+        }
+        tone(freq, type, duration, vol = 0.11, slideTo = null) {
+          this.init();
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          if (slideTo) {
+            osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+          }
+          gain.gain.setValueAtTime(vol, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + duration);
+        }
+        hop() { this.tone(360, 'triangle', 0.07, 0.1, 540); }
+        climb() { this.tone(270, 'sine', 0.04, 0.045, 320); }
+        attackStart() { this.tone(250, 'sawtooth', 0.1, 0.075, 130); }
+        squash(combo = 1) {
+          const base = 430 + Math.min(combo, 8) * 65;
+          this.tone(base, 'square', 0.1, 0.1, base * 1.45);
+        }
+        shieldPickup() {
+          this.tone(523, 'triangle', 0.09, 0.13);
+          setTimeout(() => this.tone(659, 'triangle', 0.09, 0.13), 65);
+          setTimeout(() => this.tone(784, 'triangle', 0.16, 0.15), 130);
+        }
+        clockPickup() {
+          this.tone(587, 'sine', 0.08, 0.13);
+          setTimeout(() => this.tone(880, 'sine', 0.16, 0.15), 75);
+        }
+        trapTrigger() {
+          this.tone(220, 'sawtooth', 0.15, 0.12, 145);
+          setTimeout(() => this.tone(185, 'sawtooth', 0.2, 0.13, 105), 135);
+        }
+        levelUp() {
+          this.tone(523, 'triangle', 0.09, 0.13);
+          setTimeout(() => this.tone(659, 'triangle', 0.09, 0.13), 70);
+          setTimeout(() => this.tone(784, 'triangle', 0.14, 0.15), 140);
+        }
+        gameOver() {
+          this.tone(350, 'sawtooth', 0.15, 0.13, 280);
+          setTimeout(() => this.tone(270, 'sawtooth', 0.15, 0.13, 210), 140);
+          setTimeout(() => this.tone(195, 'sawtooth', 0.32, 0.15, 90), 280);
+        }
+      }
+      const sfx = new RetroAudio();
+
+      /* =====================================================================
+         2. GUARDADO DE RÉCORDS (LOCALSTORAGE)
+      ===================================================================== */
+      const STORAGE_KEY = 'panda_bambu_records_v010';
+
+      function loadRecords() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return [];
+          const parsed = JSON.parse(raw);
+          return Array.isArray(parsed) ? parsed : [];
+        } catch (e) {
+          return [];
+        }
+      }
+
+      function saveRecord(entry) {
+        const list = loadRecords();
+        const prevBest = list.length > 0 ? list[0].score : 0;
+        list.push(entry);
+        list.sort((a, b) => b.score - a.score || b.kills - a.kills);
+        const trimmed = list.slice(0, 5);
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
+        } catch (e) {}
+        return {
+          isNewBest: entry.score > 0 && entry.score > prevBest,
+          bestScore: trimmed.length > 0 ? trimmed[0].score : entry.score
+        };
+      }
+
+      function getBestScore() {
+        const list = loadRecords();
+        return list.length > 0 ? list[0].score : 0;
+      }
+
+      /* =====================================================================
+         3. MOTOR 3D (THREE.JS) CON JUGABILIDAD 2D LATERAL
+      ===================================================================== */
+      const container = document.getElementById('game-container');
+      const scene = new THREE.Scene();
+
+      const WORLD_HEIGHT = 12.0;
+      let aspect = window.innerWidth / window.innerHeight;
+      const camera = new THREE.OrthographicCamera(
+        (-WORLD_HEIGHT * aspect) / 2,
+        (WORLD_HEIGHT * aspect) / 2,
+        WORLD_HEIGHT / 2,
+        -WORLD_HEIGHT / 2,
+        0.1,
+        60
+      );
+      camera.position.set(0, 0, 20);
+      camera.lookAt(0, 0, 0);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      container.insertBefore(renderer.domElement, container.firstChild);
+
+      // Iluminación 3D
+      const ambientLight = new THREE.AmbientLight(0xffffff, 0.76);
+      scene.add(ambientLight);
+
+      const dirLight = new THREE.DirectionalLight(0xffffff, 0.78);
+      dirLight.position.set(6, 10, 14);
+      scene.add(dirLight);
+
+      const rimLight = new THREE.DirectionalLight(0xa7f3d0, 0.35);
+      rimLight.position.set(-6, -4, 8);
+      scene.add(rimLight);
+
+      // 3 varas de bambú, cada una con lado IZQUIERDO (-1) y DERECHO (+1) -> 6 carriles laterales (0..5)
+      const POLE_X = [-2.35, 0, 2.35];
+      const PANDA_SIDE_OFFSET = 0.42;
+      const BEETLE_SIDE_OFFSET = 0.33;
+      const PANDA_MIN_Y = -5.5;
+      const PANDA_MAX_Y = 5.5;
+      const BOTTOM_Y = -6.5;
+      const TOP_Y = 6.5;
+
+      function getTrackPole(track) {
+        return Math.floor(track / 2); // 0, 1, 2
+      }
+      function getTrackSide(track) {
+        return track % 2 === 0 ? -1 : 1; // -1 = izquierda del bambú, +1 = derecha del bambú
+      }
+      function getTrackX(track, offset) {
+        const pole = getTrackPole(track);
+        const side = getTrackSide(track);
+        return POLE_X[pole] + side * offset;
+      }
+
+      function updateCameraFrustum() {
+        aspect = window.innerWidth / window.innerHeight;
+        const minHalfWidth = 3.7;
+        let halfH = WORLD_HEIGHT / 2;
+        let halfW = halfH * aspect;
+        if (halfW < minHalfWidth) {
+          halfW = minHalfWidth;
+          halfH = halfW / aspect;
+        }
+        camera.left = -halfW;
+        camera.right = halfW;
+        camera.top = halfH;
+        camera.bottom = -halfH;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      }
+      window.addEventListener('resize', updateCameraFrustum);
+      updateCameraFrustum();
+
+      /* =====================================================================
+         4. MODELOS 3D (BAMBÚS, PANDA LATERAL, ESCARABAJOS LATERALES, PODERES)
+      ===================================================================== */
+      function buildEnvironment3D() {
+        // Siluetas lejanas de bambú en el fondo para profundidad 3D inmersiva
+        const bgStalkMat = new THREE.MeshStandardMaterial({
+          color: 0x6bbf8e,
+          roughness: 0.7,
+          transparent: true,
+          opacity: 0.24
+        });
+        [-3.6, -1.2, 1.2, 3.6].forEach((bx, idx) => {
+          const bgPole = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.14, 0.15, 16, 10),
+            bgStalkMat
+          );
+          bgPole.position.set(bx, 0, -5 - (idx % 2) * 1.5);
+          scene.add(bgPole);
+        });
+
+        // Las 3 varas principales de bambú
+        const stalkMatA = new THREE.MeshStandardMaterial({
+          color: 0x34a853,
+          roughness: 0.34,
+          metalness: 0.06
+        });
+        const stalkMatB = new THREE.MeshStandardMaterial({
+          color: 0x43be64,
+          roughness: 0.34,
+          metalness: 0.06
+        });
+        const nodeMat = new THREE.MeshStandardMaterial({
+          color: 0x1e6b34,
+          roughness: 0.45
+        });
+
+        const segHeight = 1.85;
+        const numSegs = 9;
+
+        POLE_X.forEach((x) => {
+          const pole = new THREE.Group();
+          pole.position.set(x, 0, 0);
+
+          for (let i = 0; i < numSegs; i++) {
+            const y = -7.4 + i * segHeight;
+            const seg = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.22, 0.23, segHeight - 0.035, 20),
+              i % 2 === 0 ? stalkMatA : stalkMatB
+            );
+            seg.position.y = y;
+            pole.add(seg);
+
+            const node = new THREE.Mesh(
+              new THREE.TorusGeometry(0.232, 0.038, 10, 22),
+              nodeMat
+            );
+            node.rotation.x = Math.PI / 2;
+            node.position.y = y + segHeight / 2;
+            pole.add(node);
+          }
+          scene.add(pole);
+        });
+      }
+      buildEnvironment3D();
+
+      // Modelo 3D del Panda orientado de PERFIL (mira hacia +X por defecto; se gira según el lado del bambú)
+      function createPandaMesh() {
+        const root = new THREE.Group();
+        const bodyPivot = new THREE.Group();
+        root.add(bodyPivot);
+
+        const whiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42 });
+        const blackMat = new THREE.MeshStandardMaterial({ color: 0x18181d, roughness: 0.48 });
+        const pinkMat = new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.4 });
+
+        // Cuerpo redondeado de perfil
+        const body = new THREE.Mesh(new THREE.SphereGeometry(0.34, 18, 16), whiteMat);
+        body.scale.set(0.92, 1.15, 0.88);
+        body.position.set(0, -0.18, 0);
+        bodyPivot.add(body);
+
+        // Franja negra superior del torso
+        const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.33, 16, 14), blackMat);
+        shoulder.scale.set(0.94, 0.55, 0.9);
+        shoulder.position.set(0, 0.04, 0);
+        bodyPivot.add(shoulder);
+
+        // Colita blanca atrás (-X)
+        const tail = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), whiteMat);
+        tail.position.set(-0.29, -0.36, 0);
+        bodyPivot.add(tail);
+
+        // Cabeza mirando hacia +X (hacia el bambú)
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.33, 20, 18), whiteMat);
+        head.scale.set(1.04, 0.96, 0.92);
+        head.position.set(0.05, 0.35, 0);
+        bodyPivot.add(head);
+
+        // Hocico saliente hacia +X
+        const snout = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 12), whiteMat);
+        snout.scale.set(1.2, 0.85, 0.9);
+        snout.position.set(0.32, 0.29, 0);
+        bodyPivot.add(snout);
+
+        const nose = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 10), blackMat);
+        nose.position.set(0.45, 0.32, 0);
+        bodyPivot.add(nose);
+
+        // Orejas (izquierda y derecha en Z)
+        const earGeo = new THREE.SphereGeometry(0.12, 12, 12);
+        const earNear = new THREE.Mesh(earGeo, blackMat);
+        earNear.position.set(-0.04, 0.62, 0.22);
+        const earFar = new THREE.Mesh(earGeo, blackMat);
+        earFar.position.set(-0.04, 0.62, -0.22);
+        bodyPivot.add(earNear, earFar);
+
+        // Mancha ocular y ojo en ambos lados de la cabeza para que se vea nítido al voltearse
+        [-1, 1].forEach((zSign) => {
+          const patch = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 12), blackMat);
+          patch.scale.set(0.95, 1.15, 0.45);
+          patch.position.set(0.2, 0.39, zSign * 0.27);
+
+          const eye = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 10), whiteMat);
+          eye.position.set(0.23, 0.41, zSign * 0.30);
+
+          const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), pinkMat);
+          cheek.position.set(0.22, 0.26, zSign * 0.28);
+
+          bodyPivot.add(patch, eye, cheek);
+        });
+
+        // Brazos y piernas estirados hacia +X abrazando la vara de bambú
+        const limbGeo = new THREE.SphereGeometry(0.12, 12, 12);
+        limbGeo.scale(1.45, 0.78, 0.85);
+
+        const armNear = new THREE.Mesh(limbGeo, blackMat);
+        armNear.position.set(0.28, 0.05, 0.18);
+        const armFar = new THREE.Mesh(limbGeo, blackMat);
+        armFar.position.set(0.28, 0.05, -0.18);
+
+        const legNear = new THREE.Mesh(limbGeo, blackMat);
+        legNear.position.set(0.26, -0.4, 0.18);
+        const legFar = new THREE.Mesh(limbGeo, blackMat);
+        legFar.position.set(0.26, -0.4, -0.18);
+
+        bodyPivot.add(armNear, armFar, legNear, legFar);
+
+        // Aro de ataque 3D
+        const attackRing = new THREE.Mesh(
+          new THREE.TorusGeometry(0.54, 0.06, 10, 28),
+          new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.92 })
+        );
+        attackRing.rotation.y = Math.PI / 2;
+        attackRing.position.set(0.15, -0.18, 0);
+        attackRing.visible = false;
+        root.add(attackRing);
+
+        // Esfera de escudo 3D
+        const shieldSphere = new THREE.Mesh(
+          new THREE.IcosahedronGeometry(0.72, 1),
+          new THREE.MeshStandardMaterial({
+            color: 0x06b6d4,
+            emissive: 0x0891b2,
+            emissiveIntensity: 0.45,
+            transparent: true,
+            opacity: 0.32,
+            roughness: 0.15
+          })
+        );
+        const shieldWire = new THREE.Mesh(
+          new THREE.IcosahedronGeometry(0.74, 1),
+          new THREE.MeshBasicMaterial({
+            color: 0x67e8f9,
+            wireframe: true,
+            transparent: true,
+            opacity: 0.65
+          })
+        );
+        shieldSphere.add(shieldWire);
+        shieldSphere.position.set(0.06, 0.04, 0);
+        shieldSphere.visible = false;
+        root.add(shieldSphere);
+
+        root.userData = {
+          bodyPivot,
+          armNear,
+          armFar,
+          legNear,
+          legFar,
+          attackRing,
+          shieldSphere
+        };
+        return root;
+      }
+
+      const pandaMesh = createPandaMesh();
+      scene.add(pandaMesh);
+
+      // Modelo 3D de Escarabajo de PERFIL escalando el costado del bambú
+      // Por defecto su vientre/patas apuntan hacia +X (para lado izquierdo del bambú)
+      const BEETLE_STYLES = {
+        green: { shell: 0x22c55e, points: 5 },
+        blue:  { shell: 0x2563eb, points: 10 },
+        red:   { shell: 0xef4444, points: 20 }
+      };
+
+      // Geometrías y materiales COMPARTIDOS de escarabajos (optimización: antes cada
+      // escarabajo creaba sus propias geometrías y materiales, lo que saturaba la
+      // memoria del teléfono y daba tirones; ahora todos reutilizan los mismos)
+      const BEETLE_GEO = {
+        shell: new THREE.SphereGeometry(0.25, 16, 14),
+        belly: new THREE.BoxGeometry(0.08, 0.5, 0.24),
+        head: new THREE.SphereGeometry(0.13, 12, 12),
+        antenna: new THREE.CylinderGeometry(0.014, 0.014, 0.17, 6),
+        leg: new THREE.BoxGeometry(0.18, 0.032, 0.032),
+        dot: new THREE.SphereGeometry(0.05, 8, 8)
+      };
+      const BEETLE_MAT = {
+        dark: new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.5 }),
+        warn: new THREE.MeshBasicMaterial({ color: 0xfef08a }),
+        green: new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.25, metalness: 0.15 }),
+        blue: new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.25, metalness: 0.15 }),
+        red: new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.25, metalness: 0.15 })
+      };
+
+      function createBeetleMesh(colorKey, side) {
+        const group = new THREE.Group();
+        const shellMat = BEETLE_MAT[colorKey];
+
+        // Caparazón abombado hacia afuera (-X) y plano contra el bambú (+X)
+        const shell = new THREE.Mesh(BEETLE_GEO.shell, shellMat);
+        shell.scale.set(0.78, 1.25, 0.85);
+        shell.position.set(-0.04, -0.04, 0);
+        group.add(shell);
+
+        // Vientre oscuro pegado al bambú (+X)
+        const belly = new THREE.Mesh(BEETLE_GEO.belly, BEETLE_MAT.dark);
+        belly.position.set(0.08, -0.04, 0);
+        group.add(belly);
+
+        // Cabeza apuntando hacia arriba (+Y)
+        const head = new THREE.Mesh(BEETLE_GEO.head, BEETLE_MAT.dark);
+        head.position.set(0.02, 0.27, 0);
+        group.add(head);
+
+        // Antenas
+        const ant1 = new THREE.Mesh(BEETLE_GEO.antenna, BEETLE_MAT.dark);
+        ant1.position.set(0.04, 0.4, 0.06);
+        ant1.rotation.z = -0.25;
+        const ant2 = new THREE.Mesh(BEETLE_GEO.antenna, BEETLE_MAT.dark);
+        ant2.position.set(0.04, 0.4, -0.06);
+        ant2.rotation.z = -0.25;
+        group.add(ant1, ant2);
+
+        // Puntos de alerta si es rojo
+        if (colorKey === 'red') {
+          const dot1 = new THREE.Mesh(BEETLE_GEO.dot, BEETLE_MAT.warn);
+          dot1.position.set(-0.18, 0.02, 0.11);
+          const dot2 = new THREE.Mesh(BEETLE_GEO.dot, BEETLE_MAT.warn);
+          dot2.position.set(-0.18, 0.02, -0.11);
+          group.add(dot1, dot2);
+        }
+
+        // Patas agarrando la vara hacia +X, en AMBOS lados (z +0.1 y -0.1):
+        // antes solo habia patitas en un lado y al voltear el escarabajo para el
+        // lado derecho del bambu quedaban detras del cuerpo y no se veian
+        const legs = [];
+        [-0.14, 0.0, 0.14].forEach((ly, idx) => {
+          [0.1, -0.1].forEach((lz, sideIdx) => {
+            const leg = new THREE.Mesh(BEETLE_GEO.leg, BEETLE_MAT.dark);
+            leg.position.set(0.16, ly, lz);
+            group.add(leg);
+            legs.push({ leg, baseY: ly, phase: idx * 1.2 + sideIdx * 0.6 });
+          });
+        });
+
+        // Si está en el lado derecho del bambú (side === 1), voltear hacia -X
+        if (side === 1) {
+          group.rotation.y = Math.PI;
+        }
+
+        group.userData = { legs };
+        return group;
+      }
+
+      // Geometrías y materiales COMPARTIDOS de potenciadores (misma optimización)
+      const POWERUP_GEO = {
+        shieldCore: new THREE.OctahedronGeometry(0.3, 0),
+        shieldHalo: new THREE.TorusGeometry(0.4, 0.04, 8, 24),
+        clockBody: new THREE.CylinderGeometry(0.31, 0.31, 0.13, 20),
+        clockFace: new THREE.CylinderGeometry(0.23, 0.23, 0.15, 20),
+        clockHand: new THREE.BoxGeometry(0.04, 0.17, 0.17),
+        trapDiamond: new THREE.OctahedronGeometry(0.32, 0),
+        trapRing: new THREE.TorusGeometry(0.4, 0.045, 8, 6)
+      };
+      const POWERUP_MAT = {
+        shieldCore: new THREE.MeshStandardMaterial({ color: 0x06b6d4, emissive: 0x0e7490, emissiveIntensity: 0.45, roughness: 0.2 }),
+        shieldHalo: new THREE.MeshBasicMaterial({ color: 0x67e8f9 }),
+        clockBody: new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xca8a04, emissiveIntensity: 0.35, roughness: 0.25 }),
+        clockFace: new THREE.MeshBasicMaterial({ color: 0xffffff }),
+        clockHand: new THREE.MeshBasicMaterial({ color: 0x16a34a }),
+        trapDiamond: new THREE.MeshStandardMaterial({ color: 0x9333ea, emissive: 0xdc2626, emissiveIntensity: 0.5, roughness: 0.25 }),
+        trapRing: new THREE.MeshBasicMaterial({ color: 0xf87171 })
+      };
+
+      // Modelo 3D de Potenciadores que CAEN DEL CIELO
+      function createPowerupMesh(type) {
+        const group = new THREE.Group();
+
+        if (type === 'shield') {
+          const core = new THREE.Mesh(POWERUP_GEO.shieldCore, POWERUP_MAT.shieldCore);
+          const halo = new THREE.Mesh(POWERUP_GEO.shieldHalo, POWERUP_MAT.shieldHalo);
+          group.add(core, halo);
+        } else if (type === 'clock') {
+          const body = new THREE.Mesh(POWERUP_GEO.clockBody, POWERUP_MAT.clockBody);
+          body.rotation.x = Math.PI / 2;
+          const face = new THREE.Mesh(POWERUP_GEO.clockFace, POWERUP_MAT.clockFace);
+          face.rotation.x = Math.PI / 2;
+          const hand = new THREE.Mesh(POWERUP_GEO.clockHand, POWERUP_MAT.clockHand);
+          hand.position.y = 0.04;
+          group.add(body, face, hand);
+        } else if (type === 'trap') {
+          const diamond = new THREE.Mesh(POWERUP_GEO.trapDiamond, POWERUP_MAT.trapDiamond);
+          diamond.scale.set(1.0, 1.25, 0.7);
+          const ring = new THREE.Mesh(POWERUP_GEO.trapRing, POWERUP_MAT.trapRing);
+          group.add(diamond, ring);
+        }
+
+        group.position.z = 0.25;
+        return group;
+      }
+
+      /* =====================================================================
+         5. PARTÍCULAS Y POPUPS
+      ===================================================================== */
+      const particles = [];
+      const particleGeo = new THREE.SphereGeometry(0.075, 6, 6);
+
+      const burstMatCache = {}; // un material por color, reutilizado en cada explosion
+      function getBurstMat(hexColor) {
+        if (!burstMatCache[hexColor]) burstMatCache[hexColor] = new THREE.MeshBasicMaterial({ color: hexColor });
+        return burstMatCache[hexColor];
+      }
+
+      function spawnBurst(x, y, hexColor, count = 10) {
+        const mat = getBurstMat(hexColor);
+        for (let i = 0; i < count; i++) {
+          const p = new THREE.Mesh(particleGeo, mat);
+          p.position.set(x, y, 0.45);
+          const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+          const speed = 2.2 + Math.random() * 3.2;
+          scene.add(p);
+          particles.push({
+            mesh: p,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            life: 0.4
+          });
+        }
+      }
+
+      const popupsLayer = document.getElementById('popups-layer');
+      function spawnPopup(worldX, worldY, text, color = '#ffffff') {
+        const vec = new THREE.Vector3(worldX, worldY, 0.5);
+        vec.project(camera);
+        const sx = (vec.x * 0.5 + 0.5) * window.innerWidth;
+        const sy = (-vec.y * 0.5 + 0.5) * window.innerHeight;
+
+        const el = document.createElement('div');
+        el.className = 'float-popup';
+        el.textContent = text;
+        el.style.left = `${sx}px`;
+        el.style.top = `${sy}px`;
+        el.style.color = color;
+        popupsLayer.appendChild(el);
+        setTimeout(() => el.remove(), 860);
+      }
+
+      /* =====================================================================
+         6. ESTADO DEL JUEGO Y MECÁNICAS
+      ===================================================================== */
+      const state = {
+        mode: 'MENU', // MENU, PLAYING, PAUSED, GAMEOVER
+        score: 0,
+        bestScore: getBestScore(),
+        timeLeft: 60.0,
+        elapsed: 0,
+        kills: 0,
+        combo: 0,
+
+        // Panda en 6 carriles laterales (0..5)
+        track: 2, // Empieza en lado izquierdo de la vara central
+        visualX: getTrackX(2, PANDA_SIDE_OFFSET),
+        facingRotY: 0, // 0 = mirando +X (lado izq del bambú), Math.PI = mirando -X (lado der del bambú)
+        y: 1.5,
+        prevY: 1.5,
+        targetY: 1.5,
+        isHoldingAttack: false,
+        hopAnim: 0,
+        climbPhase: 0,
+
+        // Potenciadores
+        shieldTimer: 0,
+        trapTimer: 0,
+
+        level: 1, // Nivel: cada 1000 puntos se sube de nivel
+        clockTimer: 6, // Un reloj cae cada 6 segundos
+
+        // Entidades
+        beetles: [],
+        powerups: [],
+        spawnQueue: [[], [], [], [], [], []], // 6 colas ordenadas (1 por cada costado de bambú)
+        waveTimer: 0.4,
+        trapRowTimer: 0.2,
+        powerupSpawnTimer: 4.5
+      };
+
+      // DOM HUD
+      const hudScore = document.getElementById('hud-score');
+      const hudTime = document.getElementById('hud-time');
+      const hudTimeWrap = document.getElementById('hud-time-wrap');
+      const powerupHud = document.getElementById('powerup-hud');
+      const powerupHudLabel = document.getElementById('powerup-hud-label');
+      const powerupHudFill = document.getElementById('powerup-hud-fill');
+      const menuBestScore = document.getElementById('menu-best-score');
+
+      const menuOverlay = document.getElementById('menu-overlay');
+      const helpOverlay = document.getElementById('help-overlay');
+      const recordsOverlay = document.getElementById('records-overlay');
+      const pauseOverlay = document.getElementById('pause-overlay');
+      const gameoverOverlay = document.getElementById('gameover-overlay');
+      const aboutOverlay = document.getElementById('about-overlay');
+
+      function refreshBestUI() {
+        state.bestScore = getBestScore();
+        menuBestScore.textContent = `${state.bestScore} pts`;
+      }
+      refreshBestUI();
+
+      function clearEntities() {
+        state.beetles.forEach((b) => scene.remove(b.mesh));
+        state.powerups.forEach((p) => scene.remove(p.mesh));
+        particles.forEach((pt) => scene.remove(pt.mesh));
+        state.beetles = [];
+        state.powerups = [];
+        particles.length = 0;
+        state.spawnQueue = [[], [], [], [], [], []];
+      }
+
+      function startGame() {
+        sfx.init();
+        ensureMusic();
+        clearEntities();
+
+        state.mode = 'PLAYING';
+        state.score = 0;
+        state.timeLeft = 60.0; // Tiempo por defecto: 1 minuto
+        state.elapsed = 0;
+        state.kills = 0;
+        state.combo = 0;
+
+        state.track = 2; // Lado izquierdo de la vara central
+        state.visualX = getTrackX(state.track, PANDA_SIDE_OFFSET);
+        state.facingRotY = 0;
+        state.y = 1.6;
+        state.prevY = 1.6;
+        state.targetY = 1.6;
+        state.isHoldingAttack = false;
+        state.hopAnim = 0;
+
+        state.shieldTimer = 0;
+        state.trapTimer = 0;
+        state.level = 1;
+        state.clockTimer = 6;
+        state.waveTimer = 0.25;
+        state.trapRowTimer = 0.2;
+        state.powerupSpawnTimer = 4.2;
+
+        pandaMesh.visible = true;
+        pandaMesh.position.set(state.visualX, state.y, 0.12);
+        pandaMesh.userData.bodyPivot.rotation.set(0, 0, 0);
+
+        menuOverlay.classList.add('hidden');
+        helpOverlay.classList.add('hidden');
+        recordsOverlay.classList.add('hidden');
+        aboutOverlay.classList.add('hidden');
+        pauseOverlay.classList.add('hidden');
+        gameoverOverlay.classList.add('hidden');
+
+        updateHUD();
+      }
+
+      function triggerGameOver() {
+        if (state.mode !== 'PLAYING') return;
+        state.mode = 'GAMEOVER';
+        state.isHoldingAttack = false;
+        sfx.gameOver();
+
+        spawnBurst(state.visualX, state.y, 0xef4444, 16);
+
+        const dateStr = new Date().toLocaleDateString('es-ES', {
+          day: '2-digit',
+          month: '2-digit',
+          year: '2-digit'
+        });
+
+        const res = saveRecord({
+          score: state.score,
+          kills: state.kills,
+          survived: Math.floor(state.elapsed),
+          date: dateStr
+        });
+        refreshBestUI();
+
+        document.getElementById('go-score').textContent = state.score;
+        document.getElementById('go-best').textContent = res.bestScore;
+        document.getElementById('go-kills').textContent = state.kills;
+        document.getElementById('go-survived').textContent = `${Math.floor(state.elapsed)}s`;
+        document.getElementById('go-badge').textContent = res.isNewBest
+          ? '🎉 ¡NUEVO RÉCORD!'
+          : 'FIN';
+
+        powerupHud.style.display = 'none';
+        setTimeout(() => {
+          gameoverOverlay.classList.remove('hidden');
+        }, 400);
+      }
+
+      /* =====================================================================
+         7. GENERACIÓN ORDENADA DE ESCARABAJOS LATERALES Y POTENCIADORES DEL CIELO
+      ===================================================================== */
+      const MIN_BEETLE_GAP = 1.02; // Nunca se amontonan
+      const BASE_BEETLE_SPEED = 2.0;
+      // Nivel: cada nivel aumenta levemente la velocidad del juego (+8% por nivel)
+      function getLevelSpeedMult() {
+        return 1 + (state.level - 1) * 0.08;
+      }
+
+      function getLowestBeetleYInTrack(track) {
+        let minY = 999;
+        for (const b of state.beetles) {
+          if (b.track === track && b.y < minY) minY = b.y;
+        }
+        return minY;
+      }
+
+      function enqueueBeetleTrain(track, colorsArray, speed = BASE_BEETLE_SPEED) {
+        colorsArray.forEach((colorKey) => {
+          state.spawnQueue[track].push({ colorKey, speed });
+        });
+      }
+
+      function scheduleNormalWave() {
+        // Elegir 1 o 2 costados de bambú distintos para lanzar escarabajos solos o en filas de 1 a 4
+        const tracks = [0, 1, 2, 3, 4, 5].sort(() => Math.random() - 0.5);
+        const count = Math.random() < 0.55 ? 1 : 2;
+        const chosen = tracks.slice(0, count);
+        const usedRowColors = new Set(); // en una oleada, dos filas de un color no repiten color (maximo 4 por color)
+
+        chosen.forEach((track, idx) => {
+          // Solo se agrega un tren si la vara no tiene escarabajos en espera:
+          // asi los trenes no se juntan en la cola y nunca salen mas de 4 de un solo color seguidos
+          if (state.spawnQueue[track].length > 0) return;
+
+          const trainLen = 1 + Math.floor(Math.random() * 4); // De 1 a 4 escarabajos
+          const allowRed = idx === 0;
+          const colorPool = ['green', 'blue', 'red'];
+          const sameColorRow = Math.random() < 0.65;
+          let rowColor = allowRed
+            ? colorPool[Math.floor(Math.random() * colorPool.length)]
+            : (Math.random() < 0.55 ? 'green' : 'blue');
+          // Si la otra vara ya uso este color en fila, cambia a otro color
+          if (sameColorRow && usedRowColors.has(rowColor)) {
+            const others = colorPool.filter((c) => c !== rowColor && (allowRed || c !== 'red'));
+            rowColor = others[Math.floor(Math.random() * others.length)];
+          }
+          if (sameColorRow) usedRowColors.add(rowColor);
+
+          const colors = [];
+          for (let i = 0; i < trainLen; i++) {
+            if (sameColorRow) {
+              if (rowColor === 'red' && i >= 2) {
+                colors.push(Math.random() < 0.5 ? 'green' : 'blue');
+              } else {
+                colors.push(rowColor);
+              }
+            } else {
+              const c = allowRed && i === 0 && Math.random() < 0.35
+                ? 'red'
+                : (Math.random() < 0.55 ? 'green' : 'blue');
+              colors.push(c);
+            }
+          }
+          enqueueBeetleTrain(track, colors, BASE_BEETLE_SPEED * getLevelSpeedMult());
+        });
+      }
+
+      // Trampa: salen solo escarabajos rojos en 1 vara, dejando espacios de 2 varas libres para escapar
+      function scheduleTrapRow() {
+        const blockedPole = Math.floor(Math.random() * 3); // 0, 1 o 2 (deja 2 varas libres)
+        const side = Math.floor(Math.random() * 2); // lado izq o der
+        const track = blockedPole * 2 + side;
+        if (state.spawnQueue[track].length === 0) {
+          enqueueBeetleTrain(track, ['red'], BASE_BEETLE_SPEED * 1.15 * getLevelSpeedMult());
+        }
+      }
+
+      // Potenciadores caen desde el cielo (y = TOP_Y -> hacia abajo)
+      function spawnSkyPowerup(forcedType) {
+        const track = Math.floor(Math.random() * 6);
+        // Evitar que se superponga con otro potenciador cayendo
+        for (const p of state.powerups) {
+          if (p.track === track && p.y > TOP_Y - 2.2) return;
+        }
+
+        // El reloj cae cada 10 s por su propio temporizador; aqui solo escudo y trampa
+        const types = ['shield', 'trap'];
+        const type = forcedType || types[Math.floor(Math.random() * types.length)];
+        const mesh = createPowerupMesh(type);
+        const x = getTrackX(track, PANDA_SIDE_OFFSET);
+        mesh.position.set(x, TOP_Y, 0.25);
+        scene.add(mesh);
+
+        state.powerups.push({
+          type,
+          track,
+          x,
+          y: TOP_Y,
+          prevY: TOP_Y,
+          fallSpeed: 2.35, // Caen suavemente desde el cielo
+          mesh
+        });
+      }
+
+      function processSpawnQueues() {
+        for (let track = 0; track < 6; track++) {
+          if (state.spawnQueue[track].length === 0) continue;
+          const lowestY = getLowestBeetleYInTrack(track);
+          if (lowestY >= BOTTOM_Y + MIN_BEETLE_GAP) {
+            const next = state.spawnQueue[track].shift();
+            const side = getTrackSide(track);
+            const mesh = createBeetleMesh(next.colorKey, side);
+            const x = getTrackX(track, BEETLE_SIDE_OFFSET);
+            mesh.position.set(x, BOTTOM_Y, 0.12);
+            scene.add(mesh);
+
+            state.beetles.push({
+              colorKey: next.colorKey,
+              track,
+              x,
+              y: BOTTOM_Y,
+              prevY: BOTTOM_Y,
+              speed: next.speed,
+              mesh,
+              legPhase: Math.random() * 6
+            });
+          }
+        }
+      }
+
+      /* =====================================================================
+         8. CONTROLES TÁCTILES DE DESLIZAMIENTO CONTINUO (SIN SOLTAR EL DEDO)
+      ===================================================================== */
+      function shiftTrack(dir) {
+        if (state.mode !== 'PLAYING') return;
+        const nextTrack = Math.max(0, Math.min(5, state.track + dir));
+        if (nextTrack !== state.track) {
+          state.track = nextTrack;
+          state.hopAnim = 1.0;
+          sfx.hop();
+        }
+      }
+
+      function climbContinuous(deltaY) {
+        if (state.mode !== 'PLAYING') return;
+        state.targetY = Math.max(PANDA_MIN_Y, Math.min(PANDA_MAX_Y, state.targetY + deltaY));
+        state.climbPhase += Math.abs(deltaY) * 3.8;
+      }
+
+      function setAttackHold(active) {
+        if (state.mode !== 'PLAYING') {
+          state.isHoldingAttack = false;
+          return;
+        }
+        if (active && !state.isHoldingAttack) {
+          state.isHoldingAttack = true;
+          state.combo = 0;
+          sfx.attackStart();
+        } else if (!active && state.isHoldingAttack) {
+          state.isHoldingAttack = false;
+          state.targetY = state.y;
+        }
+      }
+
+      let pointerActive = false;
+      let pointerId = null;
+      let downX = 0;
+      let downY = 0;
+      let lastX = 0;
+      let lastY = 0;
+      let accumHorizPx = 0;
+      let horizShiftedThisDrag = false; // un solo cambio de lado por deslizamiento
+      let holdTimer = null;
+      let isDragging = false;
+
+      const HORIZ_STEP_PX = 40; // Cada 40px deslizados de forma continua cambia al siguiente costado/vara
+      const HOLD_ATTACK_MS = 165;
+
+      function cancelHoldTimer() {
+        if (holdTimer) {
+          clearTimeout(holdTimer);
+          holdTimer = null;
+        }
+      }
+
+      renderer.domElement.addEventListener('pointerdown', (e) => {
+        if (state.mode !== 'PLAYING') return;
+        sfx.init();
+        pointerActive = true;
+        pointerId = e.pointerId;
+        downX = lastX = e.clientX;
+        downY = lastY = e.clientY;
+        accumHorizPx = 0;
+        horizShiftedThisDrag = false;
+        isDragging = false;
+
+        cancelHoldTimer();
+        holdTimer = setTimeout(() => {
+          if (pointerActive && !isDragging && state.mode === 'PLAYING') {
+            setAttackHold(true);
+          }
+        }, HOLD_ATTACK_MS);
+      });
+
+      renderer.domElement.addEventListener('pointermove', (e) => {
+        if (!pointerActive || e.pointerId !== pointerId || state.mode !== 'PLAYING') return;
+
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        const totalDist = Math.hypot(e.clientX - downX, e.clientY - downY);
+
+        if (totalDist > 12) {
+          isDragging = true;
+          cancelHoldTimer();
+        }
+
+        // 1. Deslizamiento horizontal: UN solo cambio de lado por deslizamiento
+        accumHorizPx += dx;
+        if (!horizShiftedThisDrag && Math.abs(accumHorizPx) >= HORIZ_STEP_PX) {
+          shiftTrack(Math.sign(accumHorizPx));
+          horizShiftedThisDrag = true;
+        }
+
+        // 2. Deslizamiento vertical continuo (subir o bajar siguiendo el dedo)
+        if (Math.abs(dy) > 0.5) {
+          // Si desliza hacia arriba, cancela el ataque para escalar libremente
+          if (dy < -3 && state.isHoldingAttack) {
+            setAttackHold(false);
+          }
+          if (!state.isHoldingAttack) {
+            const worldDy = -(dy / window.innerHeight) * WORLD_HEIGHT * 2.2;
+            climbContinuous(worldDy);
+          }
+        }
+
+        lastX = e.clientX;
+        lastY = e.clientY;
+      });
+
+      function handlePointerRelease(e) {
+        if (!pointerActive || (e && e.pointerId !== pointerId)) return;
+        cancelHoldTimer();
+        if (state.isHoldingAttack) {
+          setAttackHold(false);
+        }
+        pointerActive = false;
+        pointerId = null;
+        isDragging = false;
+        accumHorizPx = 0;
+        horizShiftedThisDrag = false;
+      }
+
+      renderer.domElement.addEventListener('pointerup', handlePointerRelease);
+      renderer.domElement.addEventListener('pointercancel', handlePointerRelease);
+
+      // Soporte de teclado opcional para pruebas en PC
+      window.addEventListener('keydown', (e) => {
+        if (state.mode !== 'PLAYING') return;
+        if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') shiftTrack(-1);
+        else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') shiftTrack(1);
+        else if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
+          if (state.isHoldingAttack) setAttackHold(false);
+          climbContinuous(0.75);
+        } else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
+          if (!state.isHoldingAttack) climbContinuous(-0.75);
+        } else if (e.key === ' ' || e.key === 'z' || e.key === 'Z') {
+          e.preventDefault();
+          setAttackHold(true);
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        if (e.key === ' ' || e.key === 'z' || e.key === 'Z') {
+          setAttackHold(false);
+        }
+      });
+
+      // Auto-pausa si el usuario minimiza la app o cambia de pestaña
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && state.mode === 'PLAYING') {
+          state.mode = 'PAUSED';
+          setAttackHold(false);
+          pauseOverlay.classList.remove('hidden');
+        }
+      });
+
+      /* =====================================================================
+         9. SIMULACIÓN, ORIENTACIÓN LATERAL Y COLISIONES
+      ===================================================================== */
+      function updateHUD() {
+        hudScore.textContent = state.score;
+        const sec = Math.max(0, Math.ceil(state.timeLeft));
+        hudTime.textContent = sec;
+
+        if (sec <= 10 && state.mode === 'PLAYING') {
+          hudTimeWrap.classList.add('timer-danger');
+        } else {
+          hudTimeWrap.classList.remove('timer-danger');
+        }
+
+        // Centro superior: tiempo de potenciadores activos
+        if (state.shieldTimer > 0) {
+          powerupHud.style.display = 'flex';
+          powerupHudLabel.textContent = `🛡️ ${state.shieldTimer.toFixed(1)}s`;
+          powerupHudFill.style.background = '#06b6d4';
+          powerupHudFill.style.width = `${Math.max(0, (state.shieldTimer / 10) * 100)}%`;
+        } else if (state.trapTimer > 0) {
+          powerupHud.style.display = 'flex';
+          powerupHudLabel.textContent = `⚠️ ${state.trapTimer.toFixed(1)}s`;
+          powerupHudFill.style.background = '#ef4444';
+          powerupHudFill.style.width = `${Math.max(0, (state.trapTimer / 6.5) * 100)}%`;
+        } else {
+          // Sin potenciador activo: muestra el nivel y el progreso al siguiente
+          powerupHud.style.display = 'flex';
+          powerupHudLabel.textContent = `NIVEL ${state.level}`;
+          powerupHudFill.style.background = '#22c55e';
+          powerupHudFill.style.width = `${((state.score % 1000) / 1000) * 100}%`;
+        }
+      }
+
+      function stepSimulation(dt) {
+        if (state.mode !== 'PLAYING') return;
+
+        // Nivel: cada 1000 puntos se sube de nivel (el juego va un poco mas rapido)
+        const newLevel = Math.floor(state.score / 1000) + 1;
+        if (newLevel > state.level) {
+          state.level = newLevel;
+          spawnPopup(0, 3, `¡NIVEL ${state.level}!`, '#f59e0b');
+          sfx.levelUp();
+        }
+
+        // 1. Reloj de partida (60s por defecto)
+        state.elapsed += dt;
+        state.timeLeft -= dt;
+        if (state.timeLeft <= 0) {
+          state.timeLeft = 0;
+          updateHUD();
+          triggerGameOver();
+          return;
+        }
+
+        // 2. Temporizadores de potenciadores
+        if (state.shieldTimer > 0) {
+          state.shieldTimer = Math.max(0, state.shieldTimer - dt);
+        }
+        if (state.trapTimer > 0) {
+          state.trapTimer -= dt;
+          if (state.trapTimer <= 0) {
+            state.trapTimer = 0;
+            state.score += 100;
+            spawnPopup(state.visualX, state.y + 0.65, '+100', '#9333ea');
+          }
+        }
+
+        // 3. Posición y orientación lateral del Panda según de qué lado del bambú esté
+        state.prevY = state.y;
+        const side = getTrackSide(state.track); // -1 = izquierda del bambú, +1 = derecha del bambú
+        const targetX = getTrackX(state.track, PANDA_SIDE_OFFSET);
+        state.visualX += (targetX - state.visualX) * Math.min(1, dt * 20);
+
+        // Si está a la izquierda (-1), mira hacia +X (0 rad); si está a la derecha (+1), mira hacia -X (PI rad)
+        const targetRotY = side === -1 ? 0 : Math.PI;
+        state.facingRotY += (targetRotY - state.facingRotY) * Math.min(1, dt * 22);
+
+        if (state.isHoldingAttack) {
+          const attackDropSpeed = 7.4;
+          state.y = Math.max(PANDA_MIN_Y, state.y - attackDropSpeed * dt);
+          state.targetY = state.y;
+          state.climbPhase += dt * 16;
+        } else {
+          state.y += (state.targetY - state.y) * Math.min(1, dt * 20);
+        }
+
+        if (state.hopAnim > 0) {
+          state.hopAnim = Math.max(0, state.hopAnim - dt * 6.0);
+        }
+        const hopZ = Math.sin(state.hopAnim * Math.PI) * 0.42;
+        pandaMesh.position.set(state.visualX, state.y, 0.12 + hopZ);
+
+        const { bodyPivot, armNear, armFar, legNear, legFar, attackRing, shieldSphere } = pandaMesh.userData;
+        if (state.isHoldingAttack) {
+          bodyPivot.rotation.y += dt * 15;
+          attackRing.visible = true;
+          attackRing.scale.setScalar(0.95 + Math.sin(state.elapsed * 28) * 0.12);
+        } else {
+          bodyPivot.rotation.y = state.facingRotY;
+          attackRing.visible = false;
+          const swing = Math.sin(state.climbPhase) * 0.08;
+          armNear.position.y = 0.05 + swing;
+          armFar.position.y = 0.05 - swing;
+          legNear.position.y = -0.4 - swing;
+          legFar.position.y = -0.4 + swing;
+        }
+
+        if (state.shieldTimer > 0) {
+          const blink = state.shieldTimer < 2.5 ? Math.sin(state.elapsed * 24) > -0.2 : true;
+          shieldSphere.visible = blink;
+          shieldSphere.rotation.y += dt * 2.5;
+        } else {
+          shieldSphere.visible = false;
+        }
+
+        // 4. Oleadas de escarabajos y potenciadores que caen del cielo
+        if (state.trapTimer > 0) {
+          state.trapRowTimer -= dt;
+          if (state.trapRowTimer <= 0) {
+            scheduleTrapRow();
+            state.trapRowTimer = 0.9;
+          }
+        } else {
+          state.waveTimer -= dt;
+          if (state.waveTimer <= 0) {
+            scheduleNormalWave();
+            state.waveTimer = 1.6;
+          }
+        }
+
+        // Durante trampa o escudo no caen potenciadores hasta que pase su tiempo
+        if (state.shieldTimer <= 0 && state.trapTimer <= 0) {
+          state.powerupSpawnTimer -= dt;
+          if (state.powerupSpawnTimer <= 0) {
+            spawnSkyPowerup();
+            state.powerupSpawnTimer = 6.2 + Math.random() * 2.4;
+          }
+
+          // Un reloj cae cada 10 segundos
+          state.clockTimer -= dt;
+          if (state.clockTimer <= 0) {
+            spawnSkyPowerup('clock');
+            state.clockTimer = 6;
+          }
+        }
+
+        processSpawnQueues();
+
+        // 5. Potenciadores cayendo del cielo (de arriba hacia abajo)
+        for (let i = state.powerups.length - 1; i >= 0; i--) {
+          const p = state.powerups[i];
+          p.prevY = p.y;
+          p.y -= p.fallSpeed * dt; // Caen del cielo
+          p.mesh.position.y = p.y;
+          p.mesh.rotation.y += dt * 2.8;
+
+          if (p.track === state.track && Math.abs(p.y - state.y) < 0.68) {
+            scene.remove(p.mesh);
+            state.powerups.splice(i, 1);
+
+            if (p.type === 'shield') {
+              state.shieldTimer = 10.0; // Escudo 10s
+              sfx.shieldPickup();
+              spawnBurst(state.visualX, state.y, 0x06b6d4, 14);
+              spawnPopup(state.visualX, state.y + 0.55, '🛡️ 10s', '#06b6d4');
+            } else if (p.type === 'clock') {
+              state.timeLeft += 10.0; // +10 segundos
+              sfx.clockPickup();
+              spawnBurst(state.visualX, state.y, 0xfacc15, 14);
+              spawnPopup(state.visualX, state.y + 0.55, '+10s', '#16a34a');
+            } else if (p.type === 'trap') {
+              state.spawnQueue = [[], [], [], [], [], []];
+              state.trapTimer = 6.5;
+              state.trapRowTimer = 0.15;
+              sfx.trapTrigger();
+              spawnBurst(state.visualX, state.y, 0x9333ea, 14);
+              spawnPopup(state.visualX, state.y + 0.55, '⚠️ TRAMPA', '#ef4444');
+            }
+            continue;
+          }
+
+          if (p.y < BOTTOM_Y) {
+            scene.remove(p.mesh);
+            state.powerups.splice(i, 1);
+          }
+        }
+
+        // 6. Escarabajos subiendo por el costado del bambú y colisiones
+        const hasShield = state.shieldTimer > 0;
+        const isAttacking = state.isHoldingAttack;
+
+        for (let i = state.beetles.length - 1; i >= 0; i--) {
+          const b = state.beetles[i];
+          b.prevY = b.y;
+          b.y += b.speed * dt;
+          b.mesh.position.y = b.y;
+
+          b.legPhase += dt * 16;
+          b.mesh.userData.legs.forEach((lg) => {
+            lg.leg.position.y = lg.baseY + Math.sin(b.legPhase + lg.phase) * 0.035;
+          });
+
+          if (b.track === state.track) {
+            const pMin = Math.min(state.prevY, state.y) - 0.34;
+            const pMax = Math.max(state.prevY, state.y) + 0.34;
+            const bMin = Math.min(b.prevY, b.y) - 0.25;
+            const bMax = Math.max(b.prevY, b.y) + 0.25;
+
+            if (pMax >= bMin && pMin <= bMax) {
+              // Escudo activo: destruye incluso rojos sin necesitar atacar
+              if (hasShield) {
+                const pts = BEETLE_STYLES[b.colorKey].points;
+                state.score += pts;
+                state.kills += 1;
+                sfx.squash(2);
+                spawnBurst(b.x, b.y, BEETLE_STYLES[b.colorKey].shell, 12);
+                spawnPopup(b.x, b.y + 0.35, `+${pts}`, '#06b6d4');
+                scene.remove(b.mesh);
+                state.beetles.splice(i, 1);
+                continue;
+              }
+
+              // Escarabajo rojo sin escudo: Game Over
+              if (b.colorKey === 'red') {
+                triggerGameOver();
+                return;
+              }
+
+              // Verde o Azul mientras ataca: aplastado
+              if (isAttacking) {
+                state.combo += 1;
+                const basePts = BEETLE_STYLES[b.colorKey].points;
+                const bonus = state.combo > 1 ? (state.combo - 1) * 5 : 0;
+                const totalPts = basePts + bonus;
+                state.score += totalPts;
+                state.kills += 1;
+                sfx.squash(state.combo);
+                spawnBurst(b.x, b.y, BEETLE_STYLES[b.colorKey].shell, 12);
+                const label = state.combo > 1 ? `+${totalPts} x${state.combo}` : `+${totalPts}`;
+                spawnPopup(b.x, b.y + 0.35, label, '#f59e0b');
+                scene.remove(b.mesh);
+                state.beetles.splice(i, 1);
+                continue;
+              }
+
+              // Contacto sin atacar (incluye bajar sin atacar)
+              triggerGameOver();
+              return;
+            }
+          }
+
+          if (b.y > TOP_Y) {
+            scene.remove(b.mesh);
+            state.beetles.splice(i, 1);
+          }
+        }
+
+        updateHUD();
+      }
+
+      function updateParticles(dt) {
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const pt = particles[i];
+          pt.life -= dt;
+          pt.mesh.position.x += pt.vx * dt;
+          pt.mesh.position.y += pt.vy * dt;
+          pt.vy -= 9.5 * dt;
+          pt.mesh.scale.setScalar(Math.max(0.01, pt.life / 0.4));
+          if (pt.life <= 0) {
+            scene.remove(pt.mesh);
+            particles.splice(i, 1);
+          }
+        }
+      }
+
+      function animateIdleMenu(time) {
+        pandaMesh.visible = true;
+        pandaMesh.position.set(getTrackX(2, PANDA_SIDE_OFFSET), 1.3 + Math.sin(time * 2.5) * 0.25, 0.12);
+        pandaMesh.userData.bodyPivot.rotation.y = Math.sin(time * 1.4) * 0.25;
+      }
+
+      let lastFrameTime = performance.now();
+      function animate(now) {
+        requestAnimationFrame(animate);
+        const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+        lastFrameTime = now;
+
+        if (state.mode === 'PLAYING') {
+          stepSimulation(dt);
+        } else if (state.mode === 'MENU') {
+          animateIdleMenu(now / 1000);
+        }
+
+        updateParticles(dt);
+        renderer.render(scene, camera);
+      }
+      requestAnimationFrame(animate);
+
+      /* =====================================================================
+         10. BOTONES DE MENÚ
+      ===================================================================== */
+      function renderRecordsModal() {
+        const listEl = document.getElementById('records-list');
+        const records = loadRecords();
+        listEl.innerHTML = '';
+
+        if (records.length === 0) {
+          listEl.innerHTML = '<li class="record-row" style="justify-content:center; color:#486956;">Sin récords aún.</li>';
+          return;
+        }
+
+        records.forEach((rec, idx) => {
+          const li = document.createElement('li');
+          li.className = idx === 0 ? 'record-row top-1' : 'record-row';
+          const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
+          li.innerHTML = `
+            <span>${medal} <strong>${rec.score} pts</strong> · ${rec.kills} 🐞</span>
+            <span style="font-size:11px; color:#486956;">${rec.survived}s · ${rec.date}</span>
+          `;
+          listEl.appendChild(li);
+        });
+      }
+
+      // --- Música de fondo ---
+      const bgMusic = document.getElementById('bg-music');
+      const MUSIC_KEY = 'panda_pounce_music_on';
+      let musicOn = localStorage.getItem(MUSIC_KEY) !== '0';
+      const musicBtn = document.getElementById('btn-toggle-music');
+      function refreshMusicBtn() {
+        musicBtn.textContent = musicOn ? '🎵 MÚSICA: SÍ' : '🎵 MÚSICA: NO';
+      }
+      function ensureMusic() {
+        if (!musicOn || !bgMusic) return;
+        if (bgMusic.paused) bgMusic.play().catch(() => {});
+      }
+      musicBtn.addEventListener('click', () => {
+        musicOn = !musicOn;
+        localStorage.setItem(MUSIC_KEY, musicOn ? '1' : '0');
+        if (musicOn) ensureMusic();
+        else if (bgMusic) bgMusic.pause();
+        refreshMusicBtn();
+      });
+      refreshMusicBtn();
+      // La música arranca con el primer toque (el navegador lo exige) y ya no se detiene
+      document.addEventListener('pointerdown', ensureMusic, { once: false });
+
+      document.getElementById('btn-start').addEventListener('click', startGame);
+      document.getElementById('btn-retry').addEventListener('click', startGame);
+      document.getElementById('btn-restart-pause').addEventListener('click', startGame);
+
+      document.getElementById('btn-open-help').addEventListener('click', () => {
+        menuOverlay.classList.add('hidden');
+        helpOverlay.classList.remove('hidden');
+      });
+      document.getElementById('btn-close-help').addEventListener('click', () => {
+        helpOverlay.classList.add('hidden');
+        menuOverlay.classList.remove('hidden');
+      });
+
+      document.getElementById('btn-open-about').addEventListener('click', () => {
+        menuOverlay.classList.add('hidden');
+        aboutOverlay.classList.remove('hidden');
+      });
+      document.getElementById('btn-close-about').addEventListener('click', () => {
+        aboutOverlay.classList.add('hidden');
+        menuOverlay.classList.remove('hidden');
+      });
+
+      document.getElementById('btn-open-records').addEventListener('click', () => {
+        renderRecordsModal();
+        menuOverlay.classList.add('hidden');
+        recordsOverlay.classList.remove('hidden');
+      });
+      document.getElementById('btn-close-records').addEventListener('click', () => {
+        recordsOverlay.classList.add('hidden');
+        menuOverlay.classList.remove('hidden');
+      });
+      document.getElementById('btn-clear-records').addEventListener('click', () => {
+        localStorage.removeItem(STORAGE_KEY);
+        refreshBestUI();
+        renderRecordsModal();
+      });
+
+      document.getElementById('btn-resume').addEventListener('click', () => {
+        if (state.mode === 'PAUSED') {
+          state.mode = 'PLAYING';
+          lastFrameTime = performance.now();
+          pauseOverlay.classList.add('hidden');
+        }
+      });
+      document.getElementById('btn-menu-pause').addEventListener('click', () => {
+        clearEntities();
+        state.mode = 'MENU';
+        pauseOverlay.classList.add('hidden');
+        menuOverlay.classList.remove('hidden');
+        powerupHud.style.display = 'none';
+      });
+      document.getElementById('btn-go-menu').addEventListener('click', () => {
+        clearEntities();
+        state.mode = 'MENU';
+        gameoverOverlay.classList.add('hidden');
+        menuOverlay.classList.remove('hidden');
+        powerupHud.style.display = 'none';
+      });
+    })();
+  </script>
+</body>
+</html>
